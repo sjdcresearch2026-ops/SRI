@@ -1,0 +1,66 @@
+# Puts the SRI app online with GitHub Pages.
+# Save this file in your repository as: .github/workflows/main.yml
+# First choose Settings > Pages > Source > GitHub Actions.
+
+name: Publish SRI
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Get the files
+        uses: actions/checkout@v6
+
+      # Works if you uploaded the zip itself, the folder, or the separate files.
+      - name: Find the app
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/unzipped" _site
+          zip=$(find . -name '*.zip' -not -path './.git/*' | sort | head -n 1)
+          if [ -n "$zip" ]; then
+            unzip -q -o "$zip" -d "$RUNNER_TEMP/unzipped"
+          fi
+          page=$(find "$RUNNER_TEMP/unzipped" . -name index.html -not -path './.git/*' -not -path './_site/*' | head -n 1)
+          if [ -z "$page" ]; then
+            echo "::error::index.html was not found. Upload the app zip, or all the files inside it."
+            exit 1
+          fi
+          folder=$(dirname "$page")
+          for f in index.html sw.js manifest.webmanifest ocr-data.js icon-192.png icon-512.png; do
+            if [ ! -f "$folder/$f" ]; then
+              echo "::error::$f is missing. Upload every file from the app folder."
+              exit 1
+            fi
+            cp "$folder/$f" _site/
+          done
+          ls -la _site
+
+      - name: Set up Pages
+        uses: actions/configure-pages@v5
+
+      - name: Pack the app
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+      - name: Put it online
+        id: deployment
+        uses: actions/deploy-pages@v4
